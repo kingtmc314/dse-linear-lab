@@ -47,6 +47,30 @@ function lineSegment(
   return unique.length >= 2 ? [unique[0], unique[1]] : null;
 }
 
+function feasibleSideArrow(
+  constraint: ParsedConstraint,
+  variables: [string, string],
+  segment: Array<{ x: number; y: number }>,
+  range: number,
+  index: number,
+) {
+  const { a, b } = constraintNumbers(constraint, variables);
+  const magnitude = Math.hypot(a, b);
+  if (magnitude < 1e-12) return null;
+
+  const fractionAlongLine = 0.32 + (index % 3) * 0.18;
+  const anchor = {
+    x: segment[0].x + (segment[1].x - segment[0].x) * fractionAlongLine,
+    y: segment[0].y + (segment[1].y - segment[0].y) * fractionAlongLine,
+  };
+  const length = range * 0.105;
+  return {
+    start: anchor,
+    // For canonical a·x + b·y ≤ c, the feasible side points along −(a,b).
+    end: { x: anchor.x - (a / magnitude) * length, y: anchor.y - (b / magnitude) * length },
+  };
+}
+
 function niceTickGap(range: number) {
   const raw = range / 7;
   const magnitude = 10 ** Math.floor(Math.log10(Math.max(raw, 0.0001)));
@@ -157,6 +181,11 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
               <stop offset="0%" stopColor="#6C7DFF" stopOpacity="0.32" />
               <stop offset="100%" stopColor="#65D6B7" stopOpacity="0.16" />
             </linearGradient>
+            {colours.map((colour, index) => (
+              <marker key={colour} id={`feasible-arrow-${index}`} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                <path d="M 1 1 L 9 5 L 1 9 z" fill={colour} />
+              </marker>
+            ))}
           </defs>
           <rect width={WIDTH} height={HEIGHT} rx="18" fill="#FBFCFF" />
           {xTicks.map(tick => {
@@ -185,7 +214,16 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
             if (!segment) return null;
             const start = toSvg(segment[0]);
             const end = toSvg(segment[1]);
-            return <line key={`${constraint.raw}-${index}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colours[index % colours.length]} strokeWidth="2.75" strokeLinecap="round" />;
+            const arrow = feasibleSideArrow(constraint, result.variables, segment, domain.range, index);
+            const arrowStart = arrow ? toSvg(arrow.start) : null;
+            const arrowEnd = arrow ? toSvg(arrow.end) : null;
+            const colour = colours[index % colours.length];
+            return (
+              <g key={`${constraint.raw}-${index}`}>
+                <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colour} strokeWidth="2.75" strokeLinecap="round" />
+                {arrowStart && arrowEnd && <line className="graph-feasible-arrow" x1={arrowStart.x} y1={arrowStart.y} x2={arrowEnd.x} y2={arrowEnd.y} stroke={colour} strokeWidth="2.2" strokeLinecap="round" markerEnd={`url(#feasible-arrow-${index % colours.length})`} />}
+              </g>
+            );
           })}
           {result.vertices.map((point, index) => {
             const position = toSvg(point);
@@ -213,6 +251,7 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
         {result.constraints.map((constraint, index) => (
           <span key={`${constraint.raw}-legend`}><i style={{ background: colours[index % colours.length] }} /> 限制 {index + 1}</span>
         ))}
+        {result.constraints.length > 0 && <span className="direction-key"><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M2 6h16m-5-4 5 4-5 4" /></svg> 箭號指向符合該不等式的一側</span>}
       </div>
     </section>
   );

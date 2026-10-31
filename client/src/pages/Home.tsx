@@ -352,7 +352,7 @@ export default function Home() {
   const dseSteps = [
     { number: "01", title: "設變數", text: `令 ${result.variables[0]}、${result.variables[1]} 分別代表兩種決策量；如題目要求非負，必須明確列入限制。`, latex: variablePairLatex },
     { number: "02", title: "列不等式", text: `${result.constraints.length || 0} 項已輸入的限制會同時成立；系統不會隱含加入任何象限限制。`, latex: result.constraints.length ? result.constraints.map(item => latexForInput(item.raw)).join(",\\;") : "\\text{請加入限制}" },
-    { number: "03", title: "繪圖找可行域", text: "以實線畫出每條邊界；選取滿足所有不等式的交疊區域。", latex: "\\text{feasible region}" },
+    { number: "03", title: "繪圖找可行域", text: "以實線畫出每條邊界；同色箭號指向符合該不等式的半平面。可把不在邊界上的測試點代入驗證（通常可用原點；若原點在邊界上便換一點）。", latex: `a${variableLatex(result.variables[0])}+b${variableLatex(result.variables[1])}\\le c\\Rightarrow\\text{arrow toward }(-a,-b)` },
     { number: "04", title: "找頂點", text: result.vertices.length ? `圖中已找出 ${result.vertices.length} 個候選頂點。` : "輸入完整限制後會列出候選頂點。", latex: result.vertices.length ? result.vertices.map((point, index) => `${String.fromCharCode(65 + index)}${pointLatex(point)}`).join(",\\;") : "\\text{—}" },
     { number: "05", title: "代入比較", text: "把每個頂點代入目標函數；線性規劃的有界極值會在頂點出現。", latex: objectiveLatex },
     { number: "06", title: "寫結論", text: result.optimum ? `因此 ${objectiveName} 的${optimisation === "max" ? "最大" : "最小"}值為 ${formatRational(result.optimum.value)}。` : "若可行域為空或目標函數無界，結論要如實說明。", latex: result.optimum ? `${objectiveName}_{${optimisation === "max" ? "\\max" : "\\min"}}=${latexForExpression({ coefficients: {}, constant: result.optimum.value, variables: [] })}` : "\\text{—}" },
