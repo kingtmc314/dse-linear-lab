@@ -22,14 +22,20 @@ import { useEffect, useMemo, useState } from "react";
 import CoordinateGraph from "@/components/CoordinateGraph";
 import MathExpression from "@/components/MathExpression";
 import {
-  formatValue,
+  equalRational,
+  evaluateExpression,
+  formatRational,
   latexForExpression,
   latexForInput,
+  latexRational,
   objectiveLabel,
   parseConstraint,
   parseObjective,
+  pointLatex,
+  rationalToNumber,
   solveLinearProgram,
   type Optimisation,
+  variableLatex,
 } from "@/lib/linear-programming";
 
 type Mode = "explore" | "guide" | "challenge";
@@ -42,7 +48,7 @@ type WorkspacePreset = {
 
 const classicPreset = {
   objective: "P = 3x + 2y",
-  constraints: ["x + y ≤ 8", "2x + y ≤ 12"],
+  constraints: ["x + y ≤ 8", "2x + y ≤ 12", "x ≥ 0", "y ≥ 0"],
   optimisation: "max" as Optimisation,
 };
 
@@ -51,33 +57,29 @@ const presets = [
     name: "兩種產品",
     subtitle: "資源限制與最大利潤",
     objective: "P = 3x + 2y",
-    constraints: ["x + y ≤ 8", "2x + y ≤ 12"],
+    constraints: ["x + y ≤ 8", "2x + y ≤ 12", "x ≥ 0", "y ≥ 0"],
     optimisation: "max" as Optimisation,
   },
   {
     name: "成本下限",
     subtitle: "最少成本組合",
     objective: "C = 4x + 3y",
-    constraints: ["x + y ≥ 6", "x + 2y ≥ 10", "x ≤ 8", "y ≤ 8"],
+    constraints: ["x + y ≥ 6", "x + 2y ≥ 10", "x ≤ 8", "y ≤ 8", "x ≥ 0", "y ≥ 0"],
     optimisation: "min" as Optimisation,
   },
   {
     name: "座位配置",
     subtitle: "整數頂點的視覺練習",
     objective: "R = 4x + 3y",
-    constraints: ["x + y ≤ 7", "2x + y ≤ 10"],
+    constraints: ["x + y ≤ 7", "2x + y ≤ 10", "x ≥ 0", "y ≥ 0"],
     optimisation: "max" as Optimisation,
   },
 ];
 
-const formulaKeys = ["x", "y", "+", "−", "≤", "≥"];
+const formulaKeys = ["x", "y", "α", "β", "+", "−", "≤", "≥"];
 
 function normaliseForCheck(value: string) {
   return value.replace(/\s+/g, "").replace(/−/g, "-").replace(/≤/g, "<=").replace(/≥/g, ">=").toLowerCase();
-}
-
-function pointText(x: number, y: number) {
-  return `(${formatValue(x)}, ${formatValue(y)})`;
 }
 
 function modeCopy(mode: Mode) {
@@ -139,18 +141,25 @@ function GuidedPractice({ onLoad }: { onLoad: () => void }) {
 
   const checks = useMemo(() => {
     const objective = parseObjective(answers.objective);
-    const targetOk = Boolean(objective && objective.x === 5 && objective.y === 3);
+    const targetOk = Boolean(
+      objective &&
+      rationalToNumber(objective.coefficients.x ?? { numerator: 0n, denominator: 1n }) === 5 &&
+      rationalToNumber(objective.coefficients.y ?? { numerator: 0n, denominator: 1n }) === 3,
+    );
     const submittedConstraints = answers.inequalities
       .split(/[;\n]/)
       .map(value => value.trim())
       .filter(Boolean)
       .map(parseConstraint)
       .filter(item => !("error" in item));
-    const constraintOk = submittedConstraints.some(
-      item => !("error" in item) && item.a === 1 && item.b === 1 && item.rhs === 8 && item.comparator === "<=",
-    ) && submittedConstraints.some(
-      item => !("error" in item) && item.a === 2 && item.b === 1 && item.rhs === 12 && item.comparator === "<=",
+    const hasConstraint = (x: number, y: number, rhs: number, comparator: "<=" | ">=") => submittedConstraints.some(item =>
+      !("error" in item) &&
+      rationalToNumber(item.coefficients.x ?? { numerator: 0n, denominator: 1n }) === x &&
+      rationalToNumber(item.coefficients.y ?? { numerator: 0n, denominator: 1n }) === y &&
+      rationalToNumber(item.rhs) === rhs &&
+      item.comparator === comparator,
     );
+    const constraintOk = hasConstraint(1, 1, 8, "<=") && hasConstraint(2, 1, 12, "<=") && hasConstraint(1, 0, 0, ">=") && hasConstraint(0, 1, 0, ">=");
     const vertexOk = ["(0,0)", "(6,0)", "(4,4)", "(0,8)"].every(point => normaliseForCheck(answers.vertices).includes(point));
     const conclusionText = normaliseForCheck(answers.conclusion);
     const conclusionOk = /32/.test(conclusionText) && /\(?4,4\)?/.test(conclusionText);
@@ -190,7 +199,7 @@ function GuidedPractice({ onLoad }: { onLoad: () => void }) {
       </div>
       <div className="practice-grid">
         {field("寫出目標函數", "objective", "例如 P = 5x + 3y", "最大化 P", 0)}
-        {field("列出兩項資源限制", "inequalities", "以 ; 分隔，例如 x+y≤8 ; 2x+y≤12", "不要忘記 x ≥ 0、y ≥ 0", 1)}
+        {field("列出所有限制", "inequalities", "以 ; 分隔，例如 x+y≤8 ; x≥0", "請明確寫出 x ≥ 0、y ≥ 0", 1)}
         {field("寫出可行域頂點", "vertices", "例如 (0,0), (6,0), ...", "按順序列出四個頂點", 2)}
         {field("寫出有情境的結論", "conclusion", "最大利潤為 $…，當 …", "比較後，最大值為 32，對應 (4,4)", 3)}
       </div>
@@ -257,8 +266,8 @@ function ChallengePanel({ onLoad }: { onLoad: () => void }) {
           <div className="question-number">01 <span>列式 · 3 分</span></div>
           <p>哪組限制條件正確？</p>
           <div className="choice-row">
-            <button className={`choice ${formulaChoice === "a" ? "is-selected" : ""}`} onClick={() => setFormulaChoice("a")} disabled={choicesLocked}>A. <MathExpression latex="x+y\le7,\ 2x+y\le10" /></button>
-            <button className={`choice ${formulaChoice === "b" ? "is-selected" : ""}`} onClick={() => setFormulaChoice("b")} disabled={choicesLocked}>B. <MathExpression latex="x+y\le10,\ 2x+y\le7" /></button>
+            <button className={`choice ${formulaChoice === "a" ? "is-selected" : ""}`} onClick={() => setFormulaChoice("a")} disabled={choicesLocked}>A. <MathExpression latex="x+y\le7,\ 2x+y\le10,\ x\ge0,\ y\ge0" /></button>
+            <button className={`choice ${formulaChoice === "b" ? "is-selected" : ""}`} onClick={() => setFormulaChoice("b")} disabled={choicesLocked}>B. <MathExpression latex="x+y\le10,\ 2x+y\le7,\ x\ge0,\ y\ge0" /></button>
           </div>
         </div>
         <div className="challenge-question">
@@ -284,7 +293,7 @@ function ChallengePanel({ onLoad }: { onLoad: () => void }) {
           <button className="text-button" onClick={() => setShowSolution(current => !current)}>{showSolution ? "收起參考作答" : "查看參考作答"} <ChevronRight size={16} /></button>
         </div>
       )}
-      {showSolution && <p className="challenge-solution">可行域頂點為 <MathExpression latex="(0,0),(5,0),(3,4),(0,7)" />。代入 <MathExpression latex="R=4x+3y" /> 後得到 <MathExpression latex="0,20,24,21" />，故最大收入為 24，當 <MathExpression latex="x=3,y=4" /> 時取得。</p>}
+      {showSolution && <p className="challenge-solution">將 <MathExpression latex="x\ge0,\ y\ge0" /> 明確列入限制後，可行域頂點為 <MathExpression latex="(0,0),(5,0),(3,4),(0,7)" />。代入 <MathExpression latex="R=4x+3y" /> 後得到 <MathExpression latex="0,20,24,21" />，故最大收入為 24，當 <MathExpression latex="x=3,y=4" /> 時取得。</p>}
     </section>
   );
 }
@@ -304,6 +313,7 @@ export default function Home() {
 
   const objectiveName = objectiveLabel(objective);
   const objectiveLatex = `${objectiveName} = ${latexForExpression(result.objective)}`;
+  const variablePairLatex = `${variableLatex(result.variables[0])},\ ${variableLatex(result.variables[1])}`;
   const optimumLabel = !result.isReady
     ? "模型尚未完整"
     : !result.isFeasible
@@ -311,7 +321,7 @@ export default function Home() {
       : result.objectiveUnbounded
         ? "目標函數無界"
         : result.optimum
-          ? `${optimisation === "max" ? "最大" : "最小"} ${formatValue(result.optimum.value)}`
+          ? `${optimisation === "max" ? "最大" : "最小"}`
           : "等待完整輸入";
 
   const loadPreset = (preset: WorkspacePreset) => {
@@ -340,12 +350,12 @@ export default function Home() {
     setConstraints(current => current.map((item, itemIndex) => (itemIndex === index ? value : item)));
 
   const dseSteps = [
-    { number: "01", title: "設變數", text: "令 x、y 分別代表兩種決策量；先寫清楚單位與意義。", latex: "x,y\ge0" },
-    { number: "02", title: "列不等式", text: `${result.constraints.length || 0} 項已輸入的限制會同時成立，並連同非負條件形成可行域。`, latex: result.constraints.length ? result.constraints.map(item => latexForInput(item.raw)).join(",\\;") : "\\text{請加入限制}" },
+    { number: "01", title: "設變數", text: `令 ${result.variables[0]}、${result.variables[1]} 分別代表兩種決策量；如題目要求非負，必須明確列入限制。`, latex: variablePairLatex },
+    { number: "02", title: "列不等式", text: `${result.constraints.length || 0} 項已輸入的限制會同時成立；系統不會隱含加入任何象限限制。`, latex: result.constraints.length ? result.constraints.map(item => latexForInput(item.raw)).join(",\\;") : "\\text{請加入限制}" },
     { number: "03", title: "繪圖找可行域", text: "以實線畫出每條邊界；選取滿足所有不等式的交疊區域。", latex: "\\text{feasible region}" },
-    { number: "04", title: "找頂點", text: result.vertices.length ? `圖中已找出 ${result.vertices.length} 個候選頂點。` : "輸入完整限制後會列出候選頂點。", latex: result.vertices.length ? result.vertices.map((point, index) => `${String.fromCharCode(65 + index)}${pointText(point.x, point.y)}`).join(",\\;") : "\\text{—}" },
+    { number: "04", title: "找頂點", text: result.vertices.length ? `圖中已找出 ${result.vertices.length} 個候選頂點。` : "輸入完整限制後會列出候選頂點。", latex: result.vertices.length ? result.vertices.map((point, index) => `${String.fromCharCode(65 + index)}${pointLatex(point)}`).join(",\\;") : "\\text{—}" },
     { number: "05", title: "代入比較", text: "把每個頂點代入目標函數；線性規劃的有界極值會在頂點出現。", latex: objectiveLatex },
-    { number: "06", title: "寫結論", text: result.optimum ? `因此 ${objectiveName} 的${optimisation === "max" ? "最大" : "最小"}值為 ${formatValue(result.optimum.value)}。` : "若可行域為空或目標函數無界，結論要如實說明。", latex: result.optimum ? `${objectiveName}_{${optimisation === "max" ? "\\max" : "\\min"}}=${formatValue(result.optimum.value)}` : "\\text{—}" },
+    { number: "06", title: "寫結論", text: result.optimum ? `因此 ${objectiveName} 的${optimisation === "max" ? "最大" : "最小"}值為 ${formatRational(result.optimum.value)}。` : "若可行域為空或目標函數無界，結論要如實說明。", latex: result.optimum ? `${objectiveName}_{${optimisation === "max" ? "\\max" : "\\min"}}=${latexForExpression({ coefficients: {}, constant: result.optimum.value, variables: [] })}` : "\\text{—}" },
   ];
 
   return (
@@ -383,7 +393,7 @@ export default function Home() {
         {mode === "explore" && (
           <section className="concept-strip" aria-label="線性規劃三個核心概念">
             <article><span className="concept-number">01</span><h2>限制條件</h2><p>每個二元一次不等式都把平面分成「符合」與「不符合」兩側。</p></article>
-            <article><span className="concept-number">02</span><h2>可行域</h2><p>同時滿足所有限制及 <MathExpression latex="x,y\ge0" /> 的交疊區域。</p></article>
+            <article><span className="concept-number">02</span><h2>可行域</h2><p>同時滿足所有已輸入限制的交疊區域；只有題目要求時才加入 <MathExpression latex="x,y\ge0" />。</p></article>
             <article><span className="concept-number">03</span><h2>頂點比較</h2><p>對有界可行域，代入每個頂點便能找出線性目標函數的極值。</p></article>
           </section>
         )}
@@ -400,7 +410,7 @@ export default function Home() {
             <section className="input-panel elevated-card">
               <div className="panel-heading">
                 <div><p className="eyebrow">01 · DEFINE</p><h2>輸入模型</h2></div>
-                <span className="input-help">支援 ≤ ≥ + − x y</span>
+                <span className="input-help">支援 a–z、α–ω、≤ ≥、分數</span>
               </div>
 
               <div className="optimisation-switch" role="group" aria-label="選擇極值類型">
@@ -414,7 +424,7 @@ export default function Home() {
                 <div className="latex-preview"><MathExpression latex={objectiveLatex} ariaLabel="目標函數預覽" /></div>
               </label>
 
-              <div className="constraint-header"><span>限制條件</span><small>系統會自動加入 <MathExpression latex="x\ge0,\ y\ge0" /></small></div>
+              <div className="constraint-header"><span>限制條件</span><small>只套用你輸入的條件；需要時請自行加入 <MathExpression latex="x\ge0,\ y\ge0" /></small></div>
               <div className="constraints-list">
                 {constraints.map((constraint, index) => {
                   const parsed = constraint.trim() ? parseConstraint(constraint) : null;
@@ -457,8 +467,8 @@ export default function Home() {
               </div>
               <div className="solution-summary">
                 <span>{optimisation === "max" ? "最大化" : "最小化"}</span>
-                <strong>{optimumLabel}</strong>
-                {result.optimum && <p>於 <b>{pointText(result.optimum.point.x, result.optimum.point.y)}</b> 取得{result.optimum.multiple ? "；存在多個最優解" : ""}</p>}
+                <strong>{result.optimum ? <>{optimumLabel} <MathExpression latex={latexRational(result.optimum.value)} /></> : optimumLabel}</strong>
+                {result.optimum && <p>於 <b><MathExpression latex={pointLatex(result.optimum.point)} /></b> 取得{result.optimum.multiple ? "；存在多個最優解" : ""}</p>}
               </div>
 
               {result.objectiveUnbounded && <div className="unbounded-note"><AlertCircle size={15} /> 沿可行方向可令 {objectiveName} 持續{optimisation === "max" ? "增加" : "減少"}，沒有有限{optimisation === "max" ? "最大" : "最小"}值。</div>}
@@ -469,11 +479,13 @@ export default function Home() {
               <div className="vertex-table" aria-label="頂點代入比較表">
                 <div className="vertex-head"><span>頂點</span><span>坐標</span><span><MathExpression latex={objectiveName} /></span></div>
                 {result.vertices.length ? result.vertices.map((point, index) => {
-                  const value = result.objective ? result.objective.x * point.x + result.objective.y * point.y + result.objective.constant : null;
-                  const selected = result.optimum?.optimalPoints.some(optimalPoint => Math.abs(optimalPoint.x - point.x) < 1e-6 && Math.abs(optimalPoint.y - point.y) < 1e-6);
+                  const value = result.objective ? evaluateExpression(result.objective, point, result.variables) : null;
+                  const selected = result.optimum?.optimalPoints.some(optimalPoint =>
+                    equalRational(optimalPoint.exactX, point.exactX) && equalRational(optimalPoint.exactY, point.exactY),
+                  );
                   return (
-                    <div className={`vertex-row ${selected ? "is-best" : ""}`} key={`${point.x}-${point.y}`}>
-                      <span>{String.fromCharCode(65 + index)}</span><span>{pointText(point.x, point.y)}</span><span>{value === null ? "—" : formatValue(value)}</span>
+                    <div className={`vertex-row ${selected ? "is-best" : ""}`} key={`${point.exactX.numerator}/${point.exactX.denominator}-${point.exactY.numerator}/${point.exactY.denominator}`}>
+                      <span>{String.fromCharCode(65 + index)}</span><span><MathExpression latex={pointLatex(point)} /></span><span>{value === null ? "—" : <MathExpression latex={latexForExpression({ coefficients: {}, constant: value, variables: [] })} />}</span>
                     </div>
                   );
                 }) : <div className="empty-vertices">完整輸入後，這裡會列出頂點。</div>}

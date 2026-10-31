@@ -1,7 +1,7 @@
 import { Minus, Move, Plus, RotateCcw } from "lucide-react";
 import { PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { ParsedConstraint, Point, SolveResult } from "@/lib/linear-programming";
-import { formatValue } from "@/lib/linear-programming";
+import { constraintNumbers, formatExactNumber, formatRational } from "@/lib/linear-programming";
 
 interface CoordinateGraphProps {
   result: SolveResult;
@@ -11,20 +11,17 @@ const colours = ["#4C6FFF", "#E97852", "#0E9F8A", "#A964F7", "#D29B17"];
 const WIDTH = 540;
 const HEIGHT = 430;
 
-function canonical(constraint: ParsedConstraint) {
-  return constraint.comparator === "<="
-    ? { a: constraint.a, b: constraint.b, rhs: constraint.rhs }
-    : { a: -constraint.a, b: -constraint.b, rhs: -constraint.rhs };
-}
-
 function lineSegment(
   constraint: ParsedConstraint,
+  variables: [string, string],
   domain: { minX: number; maxX: number; minY: number; maxY: number },
 ) {
-  const item = canonical(constraint);
-  const candidates: Point[] = [];
-  const add = (point: Point) => {
+  const item = constraintNumbers(constraint, variables);
+  const candidates: Array<{ x: number; y: number }> = [];
+  const add = (point: { x: number; y: number }) => {
     if (
+      Number.isFinite(point.x) &&
+      Number.isFinite(point.y) &&
       point.x >= domain.minX - 1e-7 &&
       point.x <= domain.maxX + 1e-7 &&
       point.y >= domain.minY - 1e-7 &&
@@ -45,11 +42,23 @@ function lineSegment(
 
   const unique = candidates.filter(
     (point, index) =>
-      candidates.findIndex(
-        item => Math.abs(item.x - point.x) < 1e-6 && Math.abs(item.y - point.y) < 1e-6,
-      ) === index,
+      candidates.findIndex(candidate => Math.abs(candidate.x - point.x) < 1e-6 && Math.abs(candidate.y - point.y) < 1e-6) === index,
   );
   return unique.length >= 2 ? [unique[0], unique[1]] : null;
+}
+
+function niceTickGap(range: number) {
+  const raw = range / 7;
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(raw, 0.0001)));
+  const factor = raw / magnitude;
+  return (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10) * magnitude;
+}
+
+function ticksFor(minimum: number, maximum: number, gap: number) {
+  return Array.from(
+    { length: Math.floor((maximum - minimum) / gap) + 3 },
+    (_, index) => Math.ceil(minimum / gap) * gap + index * gap,
+  ).filter(tick => tick >= minimum - 1e-8 && tick <= maximum + 1e-8);
 }
 
 export default function CoordinateGraph({ result }: CoordinateGraphProps) {
@@ -57,39 +66,41 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragging = useRef<{ x: number; y: number; pan: { x: number; y: number } } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const axisMax = result.axisMax;
+  const boundsKey = `${result.bounds.minX}:${result.bounds.maxX}:${result.bounds.minY}:${result.bounds.maxY}`;
 
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [axisMax]);
+  }, [boundsKey]);
 
   const domain = useMemo(() => {
-    const range = axisMax / zoom;
-    const maxStart = Math.max(0, axisMax - range);
-    const minX = Math.min(maxStart, Math.max(0, pan.x));
-    const minY = Math.min(maxStart, Math.max(0, pan.y));
-    return { minX, maxX: minX + range, minY, maxY: minY + range, range };
-  }, [axisMax, pan.x, pan.y, zoom]);
+    const range = result.bounds.span / zoom;
+    const maxOffset = Math.max(0, result.bounds.span - range);
+    const offsetX = Math.min(maxOffset, Math.max(0, pan.x));
+    const offsetY = Math.min(maxOffset, Math.max(0, pan.y));
+    return {
+      minX: result.bounds.minX + offsetX,
+      maxX: result.bounds.minX + offsetX + range,
+      minY: result.bounds.minY + offsetY,
+      maxY: result.bounds.minY + offsetY + range,
+      range,
+      maxOffset,
+    };
+  }, [pan.x, pan.y, result.bounds, zoom]);
 
-  const toSvg = (point: Point) => ({
+  const toSvg = (point: { x: number; y: number }) => ({
     x: ((point.x - domain.minX) / domain.range) * WIDTH,
     y: HEIGHT - ((point.y - domain.minY) / domain.range) * HEIGHT,
   });
 
-  const polygonPoints = result.feasiblePolygon
-    .map(toSvg)
-    .map(point => `${point.x},${point.y}`)
-    .join(" ");
-
-  const rawTickGap = domain.range / 7;
-  const tickMagnitude = 10 ** Math.floor(Math.log10(Math.max(rawTickGap, 0.1)));
-  const tickFactor = rawTickGap / tickMagnitude;
-  const tickGap = (tickFactor <= 1 ? 1 : tickFactor <= 2 ? 2 : tickFactor <= 5 ? 5 : 10) * tickMagnitude;
-  const ticks = Array.from(
-    { length: Math.floor((domain.maxX - domain.minX) / tickGap) + 3 },
-    (_, index) => Math.ceil(domain.minX / tickGap) * tickGap + index * tickGap,
-  ).filter(tick => tick >= domain.minX - 1e-8 && tick <= domain.maxX + 1e-8);
+  const polygonPoints = result.feasiblePolygon.map(toSvg).map(point => `${point.x},${point.y}`).join(" ");
+  const tickGap = niceTickGap(domain.range);
+  const xTicks = ticksFor(domain.minX, domain.maxX, tickGap);
+  const yTicks = ticksFor(domain.minY, domain.maxY, tickGap);
+  const zeroVisibleX = domain.minX <= 0 && domain.maxX >= 0;
+  const zeroVisibleY = domain.minY <= 0 && domain.maxY >= 0;
+  const axisX = zeroVisibleX ? toSvg({ x: 0, y: 0 }).x : 12;
+  const axisY = zeroVisibleY ? toSvg({ x: 0, y: 0 }).y : HEIGHT - 12;
 
   const startDrag = (event: PointerEvent<SVGSVGElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -101,10 +112,9 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
     const rect = svgRef.current.getBoundingClientRect();
     const dx = ((event.clientX - dragging.current.x) / rect.width) * domain.range;
     const dy = ((event.clientY - dragging.current.y) / rect.height) * domain.range;
-    const maxStart = Math.max(0, axisMax - domain.range);
     setPan({
-      x: Math.min(maxStart, Math.max(0, dragging.current.pan.x - dx)),
-      y: Math.min(maxStart, Math.max(0, dragging.current.pan.y + dy)),
+      x: Math.min(domain.maxOffset, Math.max(0, dragging.current.pan.x - dx)),
+      y: Math.min(domain.maxOffset, Math.max(0, dragging.current.pan.y + dy)),
     });
   };
 
@@ -116,35 +126,16 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
           <h2>可行域</h2>
         </div>
         <div className="graph-actions" aria-label="圖像控制">
-          <button
-            className="icon-button"
-            aria-label="縮小圖像"
-            onClick={() => setZoom(current => Math.max(1, Number((current - 0.25).toFixed(2))))}
-          >
+          <button className="icon-button" aria-label="縮小圖像" onClick={() => setZoom(current => Math.max(1, Number((current - 0.25).toFixed(2))))}>
             <Minus size={16} />
           </button>
-          <button
-            className="zoom-readout"
-            aria-label={`目前縮放 ${Math.round(zoom * 100)}%`}
-            onClick={() => setZoom(1)}
-          >
+          <button className="zoom-readout" aria-label={`目前縮放 ${Math.round(zoom * 100)}%`} onClick={() => setZoom(1)}>
             {Math.round(zoom * 100)}%
           </button>
-          <button
-            className="icon-button"
-            aria-label="放大圖像"
-            onClick={() => setZoom(current => Math.min(2.5, Number((current + 0.25).toFixed(2))))}
-          >
+          <button className="icon-button" aria-label="放大圖像" onClick={() => setZoom(current => Math.min(2.5, Number((current + 0.25).toFixed(2))))}>
             <Plus size={16} />
           </button>
-          <button
-            className="icon-button"
-            aria-label="重設圖像位置"
-            onClick={() => {
-              setZoom(1);
-              setPan({ x: 0, y: 0 });
-            }}
-          >
+          <button className="icon-button" aria-label="重設圖像位置" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>
             <RotateCcw size={15} />
           </button>
         </div>
@@ -155,15 +146,11 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
           ref={svgRef}
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           role="img"
-          aria-label="顯示線性不等式、可行域和頂點的直角坐標平面"
+          aria-label="顯示輸入的線性不等式、可行域和頂點的直角坐標平面"
           onPointerDown={startDrag}
           onPointerMove={drag}
-          onPointerUp={() => {
-            dragging.current = null;
-          }}
-          onPointerCancel={() => {
-            dragging.current = null;
-          }}
+          onPointerUp={() => { dragging.current = null; }}
+          onPointerCancel={() => { dragging.current = null; }}
         >
           <defs>
             <linearGradient id="region-fill" x1="0" x2="1" y1="0" y2="1">
@@ -172,50 +159,41 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
             </linearGradient>
           </defs>
           <rect width={WIDTH} height={HEIGHT} rx="18" fill="#FBFCFF" />
-          {ticks.map(tick => {
+          {xTicks.map(tick => {
             const x = toSvg({ x: tick, y: 0 }).x;
-            const y = toSvg({ x: 0, y: tick }).y;
             return (
-              <g key={tick}>
+              <g key={`x-${tick}`}>
                 <line x1={x} y1="0" x2={x} y2={HEIGHT} className="graph-gridline" />
-                <line x1="0" y1={y} x2={WIDTH} y2={y} className="graph-gridline" />
-                {tick !== 0 && <text x={x} y={HEIGHT - 10} className="axis-label" textAnchor="middle">{tick}</text>}
-                {tick !== 0 && <text x="11" y={y + 4} className="axis-label">{tick}</text>}
+                {Math.abs(tick) > 1e-8 && <text x={x} y={Math.min(HEIGHT - 7, axisY + 16)} className="axis-label" textAnchor="middle">{formatExactNumber(tick)}</text>}
               </g>
             );
           })}
-          {domain.minY <= 0 && domain.maxY >= 0 && (
-            <line x1="0" y1={toSvg({ x: 0, y: 0 }).y} x2={WIDTH} y2={toSvg({ x: 0, y: 0 }).y} className="graph-axis" />
-          )}
-          {domain.minX <= 0 && domain.maxX >= 0 && (
-            <line x1={toSvg({ x: 0, y: 0 }).x} y1="0" x2={toSvg({ x: 0, y: 0 }).x} y2={HEIGHT} className="graph-axis" />
-          )}
+          {yTicks.map(tick => {
+            const y = toSvg({ x: 0, y: tick }).y;
+            return (
+              <g key={`y-${tick}`}>
+                <line x1="0" y1={y} x2={WIDTH} y2={y} className="graph-gridline" />
+                {Math.abs(tick) > 1e-8 && <text x={Math.min(WIDTH - 26, axisX + 8)} y={y + 4} className="axis-label">{formatExactNumber(tick)}</text>}
+              </g>
+            );
+          })}
+          {zeroVisibleY && <line x1="0" y1={axisY} x2={WIDTH} y2={axisY} className="graph-axis" />}
+          {zeroVisibleX && <line x1={axisX} y1="0" x2={axisX} y2={HEIGHT} className="graph-axis" />}
           {polygonPoints && <polygon points={polygonPoints} fill="url(#region-fill)" stroke="#5269F7" strokeWidth="2.5" />}
           {result.constraints.map((constraint, index) => {
-            const segment = lineSegment(constraint, domain);
+            const segment = lineSegment(constraint, result.variables, domain);
             if (!segment) return null;
             const start = toSvg(segment[0]);
             const end = toSvg(segment[1]);
-            return (
-              <line
-                key={`${constraint.raw}-${index}`}
-                x1={start.x}
-                y1={start.y}
-                x2={end.x}
-                y2={end.y}
-                stroke={colours[index % colours.length]}
-                strokeWidth="2.75"
-                strokeLinecap="round"
-              />
-            );
+            return <line key={`${constraint.raw}-${index}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colours[index % colours.length]} strokeWidth="2.75" strokeLinecap="round" />;
           })}
           {result.vertices.map((point, index) => {
             const position = toSvg(point);
             return (
-              <g key={`${point.x}-${point.y}`}>
+              <g key={`${point.exactX.numerator}/${point.exactX.denominator}-${point.exactY.numerator}/${point.exactY.denominator}`}>
                 <circle cx={position.x} cy={position.y} r="5.5" fill="#141B3A" stroke="#fff" strokeWidth="2.5" />
                 <text x={position.x + 9} y={position.y - 9} className="point-label">
-                  {String.fromCharCode(65 + index)}({formatValue(point.x)}, {formatValue(point.y)})
+                  {String.fromCharCode(65 + index)}({formatRational(point.exactX)}, {formatRational(point.exactY)})
                 </text>
               </g>
             );
@@ -224,8 +202,8 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
             const point = toSvg(result.optimum.point);
             return <circle cx={point.x} cy={point.y} r="10" fill="none" stroke="#F0B85B" strokeWidth="3" className="optimum-ring" />;
           })()}
-          <text x={WIDTH - 24} y={HEIGHT - 14} className="axis-title">x</text>
-          <text x="15" y="25" className="axis-title">y</text>
+          <text x={WIDTH - 24} y={Math.max(20, axisY - 9)} className="axis-title">{result.variables[0]}</text>
+          <text x={Math.min(WIDTH - 26, axisX + 9)} y="25" className="axis-title">{result.variables[1]}</text>
         </svg>
         <div className="graph-hint"><Move size={14} /> 拖曳圖像 · 使用 + / − 縮放</div>
       </div>
