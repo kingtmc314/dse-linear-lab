@@ -1,3 +1,5 @@
+import type { Locale } from "./locale";
+
 export type Optimisation = "max" | "min";
 export type Comparator = "<=" | ">=";
 
@@ -88,6 +90,33 @@ const GREEK_LATEX: Record<string, string> = {
 
 const ZERO: Rational = { numerator: 0n, denominator: 1n };
 const ONE: Rational = { numerator: 1n, denominator: 1n };
+
+function errorCopy(locale: Locale) {
+  if (locale === "en") {
+    return {
+      comparator: "Use ≤ or ≥ to separate the two sides.",
+      equality: "Constraints must use ≤ or ≥, not =.",
+      unsupported: "Only lowercase Latin or Greek letters, constants, fractions, decimals, + and − are supported.",
+      noVariable: "A constraint must contain at least one decision variable.",
+      objective: "Objective-function format not recognised; for example, P = 3x + 2y.",
+      constraint: (index: number, message: string) => `Constraint ${index}: ${message}`,
+      noConstraints: "Enter at least one constraint.",
+      tooManyVariables: "This graphing tool currently supports two decision variables.",
+      tooFewVariables: "Use two decision variables in the objective function and constraints.",
+    };
+  }
+  return {
+    comparator: "請以 ≤ 或 ≥ 連接左右兩邊",
+    equality: "限制條件請使用 ≤ 或 ≥，不是 =",
+    unsupported: "只支援兩個英文字母／小寫希臘字母、常數、分數、小數、+、−",
+    noVariable: "限制條件必須包含至少一個決策變數",
+    objective: "目標函數格式未能識別，例如 P = 3x + 2y",
+    constraint: (index: number, message: string) => `限制 ${index}：${message}`,
+    noConstraints: "請至少輸入一項限制條件",
+    tooManyVariables: "此圖像工具目前支援兩個決策變數",
+    tooFewVariables: "請在目標函數及限制中使用兩個決策變數",
+  };
+}
 
 function absBigInt(value: bigint) {
   return value < 0n ? -value : value;
@@ -273,22 +302,23 @@ export function parseLinearSide(input: string): LinearExpression | null {
   return { coefficients: withoutZeroCoefficients(coefficients), constant, variables: uniqueVariables(variables) };
 }
 
-export function parseConstraint(input: string): ParsedConstraint | { error: string } {
+export function parseConstraint(input: string, locale: Locale = "zh-HK"): ParsedConstraint | { error: string } {
+  const messages = errorCopy(locale);
   const raw = input.trim();
   const comparatorMatch = raw.match(/(<=|>=|≤|≥|=)/);
   if (!comparatorMatch || comparatorMatch.index === undefined) {
-    return { error: "請以 ≤ 或 ≥ 連接左右兩邊" };
+    return { error: messages.comparator };
   }
 
   const sign = comparatorMatch[0];
-  if (sign === "=") return { error: "限制條件請使用 ≤ 或 ≥，不是 =" };
+  if (sign === "=") return { error: messages.equality };
 
   const left = raw.slice(0, comparatorMatch.index);
   const right = raw.slice(comparatorMatch.index + sign.length);
   const leftExpression = parseLinearSide(left);
   const rightExpression = parseLinearSide(right);
   if (!leftExpression || !rightExpression) {
-    return { error: "只支援兩個英文字母／小寫希臘字母、常數、分數、小數、+、−" };
+    return { error: messages.unsupported };
   }
 
   const variables = uniqueVariables([...leftExpression.variables, ...rightExpression.variables]);
@@ -300,7 +330,7 @@ export function parseConstraint(input: string): ParsedConstraint | { error: stri
   ) as Record<string, Rational>;
   const cleanedCoefficients = withoutZeroCoefficients(coefficients);
   if (!Object.keys(cleanedCoefficients).length) {
-    return { error: "限制條件必須包含至少一個決策變數" };
+    return { error: messages.noVariable };
   }
 
   return {
@@ -535,28 +565,30 @@ export function solveLinearProgram(
   objectiveInput: string,
   optimisation: Optimisation,
   constraintInputs: string[],
+  locale: Locale = "zh-HK",
 ): SolveResult {
+  const messages = errorCopy(locale);
   const objective = parseObjective(objectiveInput);
   const errors: string[] = [];
-  if (!objective) errors.push("目標函數格式未能識別，例如 P = 3x + 2y");
+  if (!objective) errors.push(messages.objective);
 
   const constraints: ParsedConstraint[] = [];
   constraintInputs
     .map(input => input.trim())
     .filter(Boolean)
     .forEach((input, index) => {
-      const parsed = parseConstraint(input);
-      if ("error" in parsed) errors.push(`限制 ${index + 1}：${parsed.error}`);
+      const parsed = parseConstraint(input, locale);
+      if ("error" in parsed) errors.push(messages.constraint(index + 1, parsed.error));
       else constraints.push(parsed);
     });
-  if (!constraints.length) errors.push("請至少輸入一項限制條件");
+  if (!constraints.length) errors.push(messages.noConstraints);
 
   const foundVariables = uniqueVariables([
     ...(objective?.variables ?? []),
     ...constraints.flatMap(constraint => constraint.variables),
   ]);
   if (foundVariables.length !== 2) {
-    errors.push(foundVariables.length > 2 ? "此圖像工具目前支援兩個決策變數" : "請在目標函數及限制中使用兩個決策變數");
+    errors.push(foundVariables.length > 2 ? messages.tooManyVariables : messages.tooFewVariables);
   }
   const variables: [string, string] = [foundVariables[0] ?? "x", foundVariables[1] ?? "y"];
   const bounds = estimateBounds(constraints, variables);

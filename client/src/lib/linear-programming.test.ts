@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRational, pointText, solveLinearProgram } from "./linear-programming";
+import { formatRational, parseConstraint, pointText, solveLinearProgram } from "./linear-programming";
 
 describe("solveLinearProgram", () => {
   it("does not add non-negative restrictions unless the learner supplies them", () => {
@@ -46,5 +46,13 @@ describe("solveLinearProgram", () => {
     expect(result.isFeasible).toBe(false);
     expect(result.feasiblePolygon).toEqual([]);
     expect(result.optimum).toBeNull();
+  });
+
+  it("returns English validation messages when English is selected", () => {
+    const malformed = parseConstraint("x + y", "en");
+    const result = solveLinearProgram("P = x + y", "max", ["x + y = 3"], "en");
+
+    expect("error" in malformed && malformed.error).toBe("Use ≤ or ≥ to separate the two sides.");
+    expect(result.errors).toEqual(expect.arrayContaining(["Constraint 1: Constraints must use ≤ or ≥, not =."]));
   });
 });

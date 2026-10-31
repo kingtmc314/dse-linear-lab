@@ -1,10 +1,13 @@
 import { Minus, Move, Plus, RotateCcw } from "lucide-react";
 import { PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { getCopy } from "@/lib/copy";
+import type { Locale } from "@/lib/locale";
 import type { ParsedConstraint, Point, SolveResult } from "@/lib/linear-programming";
 import { constraintNumbers, formatExactNumber, formatRational } from "@/lib/linear-programming";
 
 interface CoordinateGraphProps {
   result: SolveResult;
+  locale: Locale;
 }
 
 const colours = ["#4C6FFF", "#E97852", "#0E9F8A", "#A964F7", "#D29B17"];
@@ -85,12 +88,13 @@ function ticksFor(minimum: number, maximum: number, gap: number) {
   ).filter(tick => tick >= minimum - 1e-8 && tick <= maximum + 1e-8);
 }
 
-export default function CoordinateGraph({ result }: CoordinateGraphProps) {
+export default function CoordinateGraph({ result, locale }: CoordinateGraphProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragging = useRef<{ x: number; y: number; pan: { x: number; y: number } } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const boundsKey = `${result.bounds.minX}:${result.bounds.maxX}:${result.bounds.minY}:${result.bounds.maxY}`;
+  const copy = getCopy(locale).graph;
 
   useEffect(() => {
     setZoom(1);
@@ -143,23 +147,23 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
   };
 
   return (
-    <section className="graph-panel" aria-label="線性規劃坐標圖">
+    <section className="graph-panel" aria-label={copy.title}>
       <div className="panel-heading graph-heading">
         <div>
-          <p className="eyebrow">REAL-TIME PLOT</p>
-          <h2>可行域</h2>
+          <p className="eyebrow">{copy.kicker}</p>
+          <h2>{copy.title}</h2>
         </div>
-        <div className="graph-actions" aria-label="圖像控制">
-          <button className="icon-button" aria-label="縮小圖像" onClick={() => setZoom(current => Math.max(1, Number((current - 0.25).toFixed(2))))}>
+        <div className="graph-actions" aria-label={copy.controls}>
+          <button className="icon-button" aria-label={copy.zoomOut} onClick={() => setZoom(current => Math.max(1, Number((current - 0.25).toFixed(2))))}>
             <Minus size={16} />
           </button>
-          <button className="zoom-readout" aria-label={`目前縮放 ${Math.round(zoom * 100)}%`} onClick={() => setZoom(1)}>
+          <button className="zoom-readout" aria-label={`${copy.reset}; ${copy.zoom(Math.round(zoom * 100))}`} onClick={() => setZoom(1)}>
             {Math.round(zoom * 100)}%
           </button>
-          <button className="icon-button" aria-label="放大圖像" onClick={() => setZoom(current => Math.min(2.5, Number((current + 0.25).toFixed(2))))}>
+          <button className="icon-button" aria-label={copy.zoomIn} onClick={() => setZoom(current => Math.min(2.5, Number((current + 0.25).toFixed(2))))}>
             <Plus size={16} />
           </button>
-          <button className="icon-button" aria-label="重設圖像位置" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>
+          <button className="icon-button" aria-label={copy.reset} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>
             <RotateCcw size={15} />
           </button>
         </div>
@@ -170,7 +174,8 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
           ref={svgRef}
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           role="img"
-          aria-label="顯示輸入的線性不等式、可行域和頂點的直角坐標平面"
+          aria-label={copy.aria}
+          aria-describedby="graph-instruction"
           onPointerDown={startDrag}
           onPointerMove={drag}
           onPointerUp={() => { dragging.current = null; }}
@@ -243,15 +248,15 @@ export default function CoordinateGraph({ result }: CoordinateGraphProps) {
           <text x={WIDTH - 24} y={Math.max(20, axisY - 9)} className="axis-title">{result.variables[0]}</text>
           <text x={Math.min(WIDTH - 26, axisX + 9)} y="25" className="axis-title">{result.variables[1]}</text>
         </svg>
-        <div className="graph-hint"><Move size={14} /> 拖曳圖像 · 使用 + / − 縮放</div>
+        <div id="graph-instruction" className="graph-hint"><Move size={14} /> {copy.drag}</div>
       </div>
 
       <div className="plot-legend">
-        <span><i className="legend-region" /> 可行域</span>
+        <span><i className="legend-region" /> {copy.region}</span>
         {result.constraints.map((constraint, index) => (
-          <span key={`${constraint.raw}-legend`}><i style={{ background: colours[index % colours.length] }} /> 限制 {index + 1}</span>
+          <span key={`${constraint.raw}-legend`}><i style={{ background: colours[index % colours.length] }} /> {copy.constraint(index + 1)}</span>
         ))}
-        {result.constraints.length > 0 && <span className="direction-key"><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M2 6h16m-5-4 5 4-5 4" /></svg> 箭號指向符合該不等式的一側</span>}
+        {result.constraints.length > 0 && <span className="direction-key"><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M2 6h16m-5-4 5 4-5 4" /></svg> {copy.direction}</span>}
       </div>
     </section>
   );
