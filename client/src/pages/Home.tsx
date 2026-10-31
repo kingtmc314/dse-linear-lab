@@ -530,32 +530,34 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="method-section">
-          <div className="method-copy"><p className="eyebrow">{copy.dse.kicker}</p><h2>{copy.dse.title}</h2><p>{copy.dse.description}</p></div>
-          <div className="method-steps">
-            {dseSteps.map((step, index) => (
-              <button key={step.number} className={`method-step ${activeStep === index ? "is-open" : ""}`} onClick={() => setActiveStep(index)}>
-                <span className="step-index">{step.number}</span>
-                <span className="step-copy"><strong>{step.title}</strong><small>{activeStep === index ? step.text : copy.dse.clickToView}</small>{activeStep === index && <MathExpression latex={step.latex} className="step-math" />}</span>
-                <ChevronRight size={17} />
-              </button>
-            ))}
-          </div>
-        </section>
+        <div className="learning-lower-grid">
+          <section className="method-section">
+            <div className="method-copy"><p className="eyebrow">{copy.dse.kicker}</p><h2>{copy.dse.title}</h2><p>{copy.dse.description}</p></div>
+            <div className="method-steps">
+              {dseSteps.map((step, index) => (
+                <button key={step.number} className={`method-step ${activeStep === index ? "is-open" : ""}`} onClick={() => setActiveStep(index)}>
+                  <span className="step-index">{step.number}</span>
+                  <span className="step-copy"><strong>{step.title}</strong><small>{step.text}</small><MathExpression latex={step.latex} className="step-math" /></span>
+                  <ChevronRight size={17} />
+                </button>
+              ))}
+            </div>
+          </section>
 
-        <section className="preset-section">
-          <div><p className="eyebrow">{copy.presets.kicker}</p><h2>{copy.presets.title}</h2></div>
-          <div className="preset-row">
-            {presets.map((preset, index) => (
-              <button className="preset-card" key={preset.objective} onClick={() => loadPreset(preset)}>
-                <span><Sparkles size={15} /> {preset.optimisation === "max" ? copy.solution.maximise : copy.solution.minimise}</span>
-                <strong>{copy.presets.items[index].name}</strong>
-                <small>{copy.presets.items[index].subtitle}</small>
-                <ArrowRight size={16} />
-              </button>
-            ))}
-          </div>
-        </section>
+          <section className="preset-section">
+            <div><p className="eyebrow">{copy.presets.kicker}</p><h2>{copy.presets.title}</h2></div>
+            <div className="preset-row">
+              {presets.map((preset, index) => (
+                <button className="preset-card" key={preset.objective} onClick={() => loadPreset(preset)}>
+                  <span><Sparkles size={15} /> {preset.optimisation === "max" ? copy.solution.maximise : copy.solution.minimise}</span>
+                  <strong>{copy.presets.items[index].name}</strong>
+                  <small>{copy.presets.items[index].subtitle}</small>
+                  <ArrowRight size={16} />
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
       </main>
 
       <footer className="site-footer">
