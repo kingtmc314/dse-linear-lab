@@ -236,7 +236,7 @@ export function pointLatex(point: Point) {
 
 const numberPattern = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:/(?:\\d+(?:\\.\\d+)?|\\.\\d+))?";
 const variablePattern = `[a-z${GREEK_LETTERS}]`;
-const variableTermPattern = new RegExp(`^([+-]?(?:${numberPattern}))?(${variablePattern})$`, "u");
+const variableTermPattern = new RegExp(`^([+-]?)(?:(${numberPattern}))?(${variablePattern})$`, "u");
 const constantPattern = new RegExp(`^[+-]?${numberPattern}$`, "u");
 
 function normalise(input: string) {
@@ -281,9 +281,10 @@ export function parseLinearSide(input: string): LinearExpression | null {
   for (const term of terms) {
     const variableMatch = term.match(variableTermPattern);
     if (variableMatch) {
-      const [, coefficientText, variable] = variableMatch;
-      const coefficient = coefficientText ? parseRational(coefficientText) : ONE;
-      if (!coefficient) return null;
+      const [, sign, coefficientText, variable] = variableMatch;
+      const magnitude = coefficientText ? parseRational(coefficientText) : ONE;
+      if (!magnitude) return null;
+      const coefficient = sign === "-" ? negateRational(magnitude) : magnitude;
       coefficients[variable] = addRational(coefficientOf(coefficients, variable), coefficient);
       variables.push(variable);
       continue;

@@ -55,4 +55,24 @@ describe("solveLinearProgram", () => {
     expect("error" in malformed && malformed.error).toBe("Use ≤ or ≥ to separate the two sides.");
     expect(result.errors).toEqual(expect.arrayContaining(["Constraint 1: Constraints must use ≤ or ≥, not =."]));
   });
+
+  it("accepts signed variables with an implicit unit coefficient", () => {
+    const constraint = parseConstraint("2x - y ≤ 4");
+    const greekConstraint = parseConstraint("-α + β ≥ 3");
+    const result = solveLinearProgram("P = -x + y", "max", ["x ≥ 0", "y ≥ 0", "x ≤ 4", "y ≤ 4"]);
+
+    expect("error" in constraint).toBe(false);
+    expect("error" in greekConstraint).toBe(false);
+    if (!("error" in constraint)) {
+      expect(formatRational(constraint.coefficients.x)).toBe("2");
+      expect(formatRational(constraint.coefficients.y)).toBe("-1");
+    }
+    if (!("error" in greekConstraint)) {
+      expect(formatRational(greekConstraint.coefficients.α)).toBe("-1");
+      expect(formatRational(greekConstraint.coefficients.β)).toBe("1");
+    }
+    expect(result.errors).toEqual([]);
+    expect(result.optimum && pointText(result.optimum.point)).toBe("(0, 4)");
+    expect(result.optimum && formatRational(result.optimum.value)).toBe("4");
+  });
 });
